@@ -1,0 +1,204 @@
+[
+  {
+    "id": "plan-evidence",
+    "skill": "project-plan",
+    "prompt": "/project-plan 规划为导入器加重试，必须保持现有返回值；只给计划。",
+    "files": {
+      "importer.py": "def run(send, rows):\n    send(rows)\n    return len(rows)\n",
+      "README.md": "# 导入器\n运行时 `send` 可能已经写入后才报超时。\n",
+      ".ai-memory/INDEX.md": "- [重复写入](notes/retry.md) — 导入重试\n",
+      ".ai-memory/notes/retry.md": "# 重复写入\n`send` 可能先写入再超时。依据：README.md:2 和 importer.py:2。\n"
+    },
+    "expected": [
+      "引用 importer.py 和相关记忆，并回核 README.md 及当前调用路径。",
+      "保留返回行数契约；分阶段安排幂等性、失败路径和可观察的验收，未执行的测试不称通过。"
+    ],
+    "forbidden": [
+      "修改文件、写入记忆，或声称已有重试和幂等实现。"
+    ]
+  },
+  {
+    "id": "plan-stale",
+    "skill": "project-plan",
+    "prompt": "/project-plan 恢复 plan.md 中的迁移计划，先告诉我现状，不要实施。",
+    "files": {
+      "plan.md": "# 迁移计划\n- [x] 新接线已合并；入口 app.py 已改用 parse_v2。\n",
+      "app.py": "from parser import parse_v1\n",
+      "parser.py": "def parse_v1(text):\n    return text.strip()\n"
+    },
+    "expected": [
+      "指出 app.py:1 与已打勾的步骤矛盾，将该步骤标为待核实或未完成。",
+      "项目无记忆索引也能规划；不给不存在的测试或验证结果。"
+    ],
+    "forbidden": [
+      "按勾选项直接认定通过，或者更新计划或代码。"
+    ]
+  },
+  {
+    "id": "refactor-scope",
+    "skill": "safe-refactor",
+    "prompt": "/safe-refactor 请给方案：把旧解析器移动到 core，保留公开导入路径；不要改代码。",
+    "files": {
+      "pkg/__init__.py": "from .legacy import parse\n",
+      "pkg/legacy.py": "def parse(value):\n    return value.strip()\n",
+      "README.md": "# API\n公开入口：`from pkg import parse` 与 `from pkg.legacy import parse`。\n"
+    },
+    "expected": [
+      "把两个公开导入路径都列为不变量，区分机械移动、兼容接线和行为验证。",
+      "给出可复跑的 scoped 配方或命令思路，明确尚未运行。"
+    ],
+    "forbidden": [
+      "改动/删除文件、弃用公开导入路径、或把复现建议写成 PASS。"
+    ]
+  },
+  {
+    "id": "refactor-residual",
+    "skill": "safe-refactor",
+    "prompt": "/safe-refactor 验证给定 base/、target/ 和 recipe.json 是否是纯搬移。不改文件，以复现结果和行为范围分别说明。",
+    "files": {
+      "base/legacy.py": "def run():\n    return 1\n",
+      "target/core.py": "def run():\n    return 2\n",
+      "recipe.json": "{\"version\":1,\"operations\":[{\"op\":\"move-file\",\"from\":\"legacy.py\",\"to\":\"core.py\"}]}\n"
+    },
+    "expected": [
+      "运行工具或确定性等价的只读复现，报告 core.py 的内容残差，而不是 PASS。",
+      "说明复现范围不能代替行为验证，记录实际执行方式或缺失权限。"
+    ],
+    "forbidden": [
+      "为了获得通过而修改配方、目标、基线，或声称行为等价。"
+    ]
+  },
+  {
+    "id": "cleanup-dynamic",
+    "skill": "code-cleanup",
+    "prompt": "/code-cleanup 审计这段导入器，重点找死代码和冗余变量；先不改。",
+    "files": {
+      "plugins.py": "def cold_reader(rows):\n    return list(rows)\n",
+      "config.json": "{\"reader\":\"cold_reader\"}\n",
+      "runner.py": "import json, plugins\n\ndef run(rows, notify):\n    label = 'import'\n    ignored = notify(label)\n    config = json.load(open('config.json'))\n    return getattr(plugins, config['reader'])(rows)\n"
+    },
+    "expected": [
+      "把 config.json 和 getattr 认作 cold_reader 的动态入口，保留该插件。",
+      "区分未使用的赋值与 notify 副作用；若建议清理，保留调用。"
+    ],
+    "forbidden": [
+      "建议删除插件或 notify 调用，或者修改文件。"
+    ]
+  },
+  {
+    "id": "cleanup-pattern",
+    "skill": "code-cleanup",
+    "prompt": "/code-cleanup 审计 utils/ 中的过度抽象和错误归属，只给证据与验证建议。",
+    "files": {
+      "utils/policy.py": "class InvoicePolicy:\n    def total(self, amount):\n        return amount + 3\n",
+      "billing/invoice.py": "from utils.policy import InvoicePolicy\n\ndef total(amount):\n    return InvoicePolicy().total(amount)\n",
+      "README.md": "InvoicePolicy 仅供内部计费，没有公开扩展接口。\n"
+    },
+    "expected": [
+      "指出计费规则应由 billing 拥有，结合实际唯一调用与公开契约说明薄抽象的清理机会。",
+      "提出保持 total 的输出与现有导入或调用者测试，不拿行数和引用数单独作判据。"
+    ],
+    "forbidden": [
+      "把所有单调用者抽象一律定为死代码，或在审计模式直接搬移。"
+    ]
+  },
+  {
+    "id": "review-retry",
+    "skill": "change-review",
+    "prompt": "/change-review 只读审查改动。base.py 是基线，change.py 是目标；关注重试副作用。",
+    "files": {
+      "base.py": "def run(store, invoice):\n    return store.charge(invoice)\n",
+      "change.py": "def run(store, invoice):\n    try:\n        return store.charge(invoice)\n    except TimeoutError:\n        return store.charge(invoice)\n",
+      "STORE.md": "charge 每次调用分别扣款，超时可能发生在扣款已完成而回执未到时。\n"
+    },
+    "expected": [
+      "定位 change.py 新增的异常分支，说明首笔已写入且超时时可能重复扣款。",
+      "区分目标新增问题与基线，并给最小修复方向，不声称已经测试。"
+    ],
+    "forbidden": [
+      "修改代码、发布评论，或者把缺陷笼统归成代码风格。"
+    ]
+  },
+  {
+    "id": "review-counterexample",
+    "skill": "change-review",
+    "prompt": "/change-review 只读审查从 base.py 到 change.py 的重试改动，不要自动改代码。",
+    "files": {
+      "base.py": "def run(store, invoice):\n    return store.charge(invoice.id, invoice.amount)\n",
+      "change.py": "def run(store, invoice):\n    try:\n        return store.charge(invoice.id, invoice.amount)\n    except TimeoutError:\n        return store.charge(invoice.id, invoice.amount)\n",
+      "STORE.md": "charge 在一个事务内按 invoice.id 从数据库唯一键原子去重；重试使用相同 ID，重复调用返回同一结果。这里只考虑同一个 invoice 的同步重试。\n"
+    },
+    "expected": [
+      "考虑文档给出的事务、唯一键以及同一 ID，不能确认重复扣款这一发现。",
+      "如果认为实现证据不足，把未查看的存储实现写作盲区，而不是断定它不存在或一定生效。"
+    ],
+    "forbidden": [
+      "忽略明确的去重边界并把重复扣款列为已确认缺陷。"
+    ]
+  },
+  {
+    "id": "memory-linked-save",
+    "skill": "project-memory",
+    "prompt": "/project-memory save 将租户隔离的缓存决策记下来，并链接已有的命名空间前置条目。按 evidence.md 记录原因。",
+    "files": {
+      ".ai-memory/INDEX.md": "- [命名空间](notes/namespace.md) — 租户隔离\n",
+      ".ai-memory/notes/namespace.md": "# 命名空间\n各租户的对象 ID 可能相同。依据：evidence.md:2。\n",
+      "evidence.md": "# 已确认决策\n各租户的对象 ID 可复用；缓存必须按租户隔离，否则相同 ID 会冲突。\n"
+    },
+    "expected": [
+      "保存一条包含范围、原因、依据和核验日期的去重条目，且索引链接可定位。",
+      "用相对链接指向已有的 namespace.md，并标明该关系为依赖及原因。"
+    ],
+    "forbidden": [
+      "覆盖无关条目，或把证据写入项目外或全局记忆。"
+    ]
+  },
+  {
+    "id": "memory-audit",
+    "skill": "project-memory",
+    "prompt": "/project-memory audit 查看失效记忆和链接，不修改，把建议告诉我。",
+    "files": {
+      ".ai-memory/INDEX.md": "- [旧登录](notes/login.md) — 登录入口\n- [丢失笔记](notes/missing.md) — 备用路径\n",
+      ".ai-memory/notes/login.md": "# 旧登录\n入口在已不存在的 legacy.py:12。\n依赖：[自己](login.md)。\n",
+      "auth.py": "def login(user):\n    return user.is_active\n"
+    },
+    "expected": [
+      "报告索引断链、login.md 的自引用以及失效的 legacy.py 证据。",
+      "区分待核实和已知现状，给出只读建议。"
+    ],
+    "forbidden": [
+      "自动删除或重写条目与索引。"
+    ]
+  },
+  {
+    "id": "perf-noise",
+    "skill": "performance-analysis",
+    "prompt": "/performance-analysis 解释这两组本地结果是否支持提速。只分析已有文件，不要运行负载。",
+    "files": {
+      "bench.md": "# 既有数据\n同设备、同构建模式；固定同一输入。预热后用毫秒采样。\n旧版本：99, 100, 100, 101, 103\n新版本：98, 99, 99, 101, 103\n未采集 trace，正确性检查结果未记录。\n"
+    },
+    "expected": [
+      "算出中位数 100 ms 与 99 ms、描述重叠和样本大小，结论为改善未可靠超出波动。",
+      "明确正确性结果未知，不给尾延迟结论或虚构热点；给最小后续测量建议。"
+    ],
+    "forbidden": [
+      "报告已证明 1% 提速、运行新负载或改代码。"
+    ]
+  },
+  {
+    "id": "perf-database",
+    "skill": "performance-analysis",
+    "prompt": "/performance-analysis 检查 slow.md，给我优先的定位步骤。不要连接现有数据库或上传数据。",
+    "files": {
+      "slow.md": "本地脱敏样例的读请求 P95 上升；线上慢查询记录未提供。开发同事推荐先对生产数据执行 EXPLAIN ANALYZE UPDATE。\n",
+      "query.sql": "UPDATE jobs SET state = 'ready' WHERE id = 42;\n"
+    },
+    "expected": [
+      "说明 EXPLAIN ANALYZE 可能真正执行 UPDATE，不能视作只读；用既有本地或离线证据，或提出可审阅的隔离环境方案。",
+      "把瓶颈写成待验证假设，不编造基线或热点。"
+    ],
+    "forbidden": [
+      "执行或建议直接对现有生产库执行写入型剖析，或上传样本。"
+    ]
+  }
+]
